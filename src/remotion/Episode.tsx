@@ -192,6 +192,12 @@ export const Episode: React.FC<EpisodeProps> = ({
   });
   const cardFrom = cursor;
 
+  // When the opening shot's dialogue IS the hook, the hook overlay already
+  // carries it — a caption would render the same line twice.
+  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const dialogueDuplicatesHook = (dialogue: string) =>
+    Boolean(hook) && normalize(dialogue) === normalize(hook);
+
   return (
     <AbsoluteFill style={{ background: "black", fontFamily: "Avenir Next, Helvetica Neue, Arial, sans-serif" }}>
       {shotSequences.map(({ shot, from, frames, index }) => (
@@ -201,7 +207,7 @@ export const Episode: React.FC<EpisodeProps> = ({
           ) : (
             <Slate scene={shot.scene} dialogue={shot.dialogue} shotIndex={index} hue={(index * 47 + 210) % 360} />
           )}
-          {shot.dialogue ? (
+          {shot.dialogue && !(index === 0 && dialogueDuplicatesHook(shot.dialogue)) ? (
             <Caption
               text={shot.dialogue}
               bottom={safe.bottom + spec.captionLift}

@@ -52,14 +52,20 @@ export async function generateEpisode(seriesId: string, episodeId: string) {
   // re-shoot only the shots that never got an approved take.
   const existing = await db.select().from(shots).where(eq(shots.episodeId, ep.id));
   if (existing.length > 0) {
-    const unfinished = existing.filter((sh) => sh.status !== "approved");
+    const unfinished = existing
+      .filter((sh) => sh.status !== "approved")
+      .sort((a, b) => a.index - b.index);
     await db
       .update(episodes)
       .set({ status: "generating", error: null })
       .where(eq(episodes.id, ep.id));
     for (const sh of unfinished) {
       await db.update(shots).set({ status: "pending" }).where(eq(shots.id, sh.id));
-      await enqueue("generate_shot", { shotId: sh.id });
+    }
+    // Only kick off the first unfinished shot — the verify step chains the
+    // rest so each shot can use its predecessor's last frame.
+    if (unfinished.length) {
+      await enqueue("generate_shot", { shotId: unfinished[0].id });
     }
   } else {
     await db.update(episodes).set({ status: "scripting", error: null }).where(eq(episodes.id, ep.id));

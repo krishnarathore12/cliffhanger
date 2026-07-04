@@ -121,6 +121,7 @@ async function scriptEpisode(job: Job) {
   });
 
   const byName = new Map(cast.map((c) => [c.name.toLowerCase(), c.id]));
+  let firstShotId: string | null = null;
   for (const [i, shot] of plan.entries()) {
     const characterIds = shot.characterNames
       .map((n) => byName.get(n.toLowerCase()))
@@ -137,8 +138,11 @@ async function scriptEpisode(job: Job) {
         durationSec: shot.durationSec,
       })
       .returning();
-    await enqueue("generate_shot", { shotId: row.id });
+    firstShotId ??= row.id;
   }
+  // Shots generate sequentially so each one can chain the previous shot's
+  // last frame as a continuity reference; verify_clip enqueues the next.
+  if (firstShotId) await enqueue("generate_shot", { shotId: firstShotId });
   await db.update(episodes).set({ status: "generating" }).where(eq(episodes.id, episodeId));
   await logEvent({
     seriesId: ep.seriesId,
@@ -192,6 +196,41 @@ async function generateShot(job: Job) {
     `Style: ${s.visualStyle ?? "cinematic realism"}.`,
   ].join(" ");
 
+  // Continuity: hand the video model the previous shot's closing frame.
+  let continuityFramePath: string | null = null;
+  if (shot.index > 1) {
+    const [prevShot] = await db
+      .select()
+      .from(shots)
+      .where(and(eq(shots.episodeId, shot.episodeId), eq(shots.index, shot.index - 1)));
+    if (prevShot) {
+      const prevTakes = await db
+        .select()
+        .from(clips)
+        .where(and(eq(clips.shotId, prevShot.id), eq(clips.status, "passed")))
+        .orderBy(desc(clips.verifierScore));
+      const prevClip = prevTakes.find((t) => t.localPath);
+      if (prevClip?.localPath) {
+        try {
+          const { extractLastFrame } = await import("@/lib/remotion/render");
+          const framePath = await mediaPath(
+            "series",
+            s.id,
+            "episodes",
+            ep.id,
+            "shots",
+            shotId,
+            "continuity-from-previous.jpg",
+          );
+          continuityFramePath = await extractLastFrame(prevClip.localPath, framePath);
+        } catch (err) {
+          // Continuity is best-effort; never block the shot on it.
+          console.warn(`continuity frame extraction failed for shot ${shot.index}:`, err);
+        }
+      }
+    }
+  }
+
   const outPath = await mediaPath(
     "series",
     s.id,
@@ -212,6 +251,7 @@ async function generateShot(job: Job) {
       prompt,
       dialogue: shot.dialogue,
       referenceImageUrls: referenceImageUrls.slice(0, 9),
+      continuityFramePath,
       durationSec: shot.durationSec,
       outPath,
     });
@@ -224,6 +264,17 @@ async function generateShot(job: Job) {
         status: "verifying",
       })
       .where(eq(clips.id, clip.id));
+    // The model may generate longer than scripted (Veo pins reference-image
+    // shots to 8s). Assembly must use the real duration or clips get cut off.
+    try {
+      const { probeDurationSec } = await import("@/lib/remotion/render");
+      const actualSec = await probeDurationSec(result.localPath);
+      if (actualSec > 0.5 && Math.abs(actualSec - shot.durationSec) > 0.25) {
+        await db.update(shots).set({ durationSec: actualSec }).where(eq(shots.id, shotId));
+      }
+    } catch (err) {
+      console.warn(`duration probe failed for shot ${shot.index}:`, err);
+    }
   } catch (err) {
     await db
       .update(clips)
@@ -311,6 +362,16 @@ async function verifyClip(job: Job) {
     });
   }
 
+  // Sequential chain: this shot is approved, so the next pending shot can
+  // now generate with this one's last frame as its continuity reference.
+  const [nextShot] = await db
+    .select()
+    .from(shots)
+    .where(and(eq(shots.episodeId, ep.id), eq(shots.index, shot.index + 1)));
+  if (nextShot?.status === "pending") {
+    await enqueue("generate_shot", { shotId: nextShot.id });
+  }
+
   // If every shot is approved, move to assembly.
   const allShots = await db.select().from(shots).where(eq(shots.episodeId, ep.id));
   if (allShots.length && allShots.every((sh) => sh.status === "approved")) {
@@ -361,7 +422,12 @@ async function assembleEpisode(job: Job) {
   }
   if (!shotProps.length) throw new Error("No approved takes to assemble");
 
-  const platforms = ["tiktok", "shorts", "reels"] as const;
+  // RENDER_PLATFORMS limits which variants render (e.g. "shorts" while iterating).
+  const allPlatforms = ["tiktok", "shorts", "reels"] as const;
+  const enabled = (process.env.RENDER_PLATFORMS ?? "tiktok,shorts,reels")
+    .split(",")
+    .map((p) => p.trim().toLowerCase());
+  const platforms = allPlatforms.filter((p) => enabled.includes(p));
   for (const platform of platforms) {
     await logEvent({
       seriesId: ep.seriesId,

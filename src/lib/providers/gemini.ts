@@ -181,10 +181,13 @@ async function pollOperation(name: string, timeoutMs: number): Promise<Record<st
 }
 
 export const geminiVideo: VideoGenProvider = {
-  async generateClip({ prompt, dialogue, referenceImageUrls, durationSec, outPath }) {
-    // Veo supports up to 3 reference images for subject consistency.
+  async generateClip({ prompt, dialogue, referenceImageUrls, continuityFramePath, durationSec, outPath }) {
+    // Veo supports up to 3 reference images; keep one slot for the
+    // continuity frame when the previous shot provides one.
+    const characterRefs = referenceImageUrls.slice(0, continuityFramePath ? 2 : 3);
+    const sources = continuityFramePath ? [...characterRefs, continuityFramePath] : characterRefs;
     const referenceImages = await Promise.all(
-      referenceImageUrls.slice(0, 3).map(async (p) => ({
+      sources.map(async (p) => ({
         // Veo wants bytesBase64Encoded here, not the generateContent inlineData shape.
         image: {
           bytesBase64Encoded: (await imageToCompactDataUrl(p)).split(",")[1],
@@ -198,7 +201,14 @@ export const geminiVideo: VideoGenProvider = {
       dialogue
         ? `The character speaks aloud, clearly lip-synced: "${dialogue}"`
         : "No dialogue in this shot; ambient sound only.",
-    ].join(" ");
+      continuityFramePath
+        ? "The final reference image is the last frame of the previous shot — keep the same location, lighting, wardrobe, and time of day so the scene continues seamlessly."
+        : "",
+      // Captions are burned in later by Remotion; the raw clip must be clean.
+      "Do not render any on-screen text, subtitles, or captions.",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     const created = await throttledSubmit(() =>
       gemini(`models/${VIDEO_MODEL}:predictLongRunning`, {
@@ -208,6 +218,8 @@ export const geminiVideo: VideoGenProvider = {
           aspectRatio: "9:16",
           resolution: "720p",
           // Reference images require 8-second generations.
+          // (negativePrompt is rejected for this use case — text avoidance
+          // lives in the prompt instead.)
           durationSeconds: referenceImages.length ? 8 : veoDuration(durationSec),
         },
       }),

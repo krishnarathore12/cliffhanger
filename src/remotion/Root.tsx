@@ -1,6 +1,7 @@
 import React from "react";
 import { Composition } from "remotion";
 import { Episode } from "./Episode";
+import { FrameGrab, FrameGrabProps } from "./FrameGrab";
 import { Slate, SlateProps } from "./Slate";
 import {
   EpisodeProps,
@@ -43,6 +44,15 @@ export const RemotionRoot: React.FC = () => {
         calculateMetadata={({ props }) => ({
           durationInFrames: episodeDurationInFrames(props.shots),
         })}
+      />
+      <Composition
+        id="FrameGrab"
+        component={FrameGrab}
+        width={VIDEO_W}
+        height={VIDEO_H}
+        fps={FPS}
+        durationInFrames={1}
+        defaultProps={{ src: "", timeSec: 0 } satisfies FrameGrabProps}
       />
       <Composition
         id="Slate"

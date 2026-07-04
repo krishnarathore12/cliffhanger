@@ -178,14 +178,26 @@ async function pollTask(taskId: string, timeoutMs: number): Promise<Record<strin
 }
 
 export const dashscopeVideo: VideoGenProvider = {
-  async generateClip({ prompt, dialogue, referenceImageUrls, durationSec, outPath }) {
+  async generateClip({ prompt, dialogue, referenceImageUrls, continuityFramePath, durationSec, outPath }) {
+    const sources = continuityFramePath
+      ? [...referenceImageUrls.slice(0, 8), continuityFramePath]
+      : referenceImageUrls.slice(0, 9);
     const media = await Promise.all(
-      referenceImageUrls.slice(0, 9).map(async (u) => ({
+      sources.map(async (u) => ({
         type: "reference_image" as const,
         url: u.startsWith("http") || u.startsWith("data:") ? u : await imageToCompactDataUrl(u),
       })),
     );
-    const fullPrompt = [prompt, dialogue ? `The character speaks, lip-synced: "${dialogue}"` : "No dialogue in this shot."]
+    const fullPrompt = [
+      prompt,
+      dialogue ? `The character speaks, lip-synced: "${dialogue}"` : "No dialogue in this shot.",
+      continuityFramePath
+        ? `[Image ${sources.length}] is the last frame of the previous shot — keep the same location, lighting, wardrobe, and time of day so the scene continues seamlessly.`
+        : "",
+      // Captions are burned in later by Remotion; the raw clip must be clean.
+      "Do not render any on-screen text, subtitles, or captions.",
+    ]
+      .filter(Boolean)
       .join(" ")
       .slice(0, 4800);
     const res = await fetch(`${env.dashscopeBase}/services/aigc/video-generation/video-synthesis`, {

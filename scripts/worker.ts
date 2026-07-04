@@ -71,6 +71,16 @@ async function runOne(): Promise<boolean> {
 }
 
 async function loop() {
+  // Jobs left "running" by a previous worker that died mid-flight can never
+  // be claimed again — requeue them at boot (single-worker deployment).
+  const { jobs } = await import("@/db/schema");
+  const orphaned = await db
+    .update(jobs)
+    .set({ status: "queued", runAt: new Date() })
+    .where(eq(jobs.status, "running"))
+    .returning({ id: jobs.id });
+  if (orphaned.length) console.log(`[worker] requeued ${orphaned.length} orphaned running job(s)`);
+
   console.log(
     `[worker] CliffHanger pipeline worker up — provider: ${{ mock: "MOCK (no API spend)", gemini: "Google Gemini", dashscope: "Alibaba Model Studio" }[providerName()]}, concurrency ${CONCURRENCY}`,
   );

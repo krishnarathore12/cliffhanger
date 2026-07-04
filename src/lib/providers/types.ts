@@ -67,6 +67,8 @@ export interface VideoGenProvider {
     prompt: string;
     dialogue: string | null;
     referenceImageUrls: string[];
+    /** Last frame of the previous shot's approved clip, for scene continuity. */
+    continuityFramePath?: string | null;
     durationSec: number;
     outPath: string;
   }): Promise<{ localPath: string; providerTaskId: string | null; videoUrl: string | null }>;

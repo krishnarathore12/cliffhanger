@@ -2,7 +2,12 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import {
+  getVideoMetadata,
+  renderMedia,
+  renderStill,
+  selectComposition,
+} from "@remotion/renderer";
 import { env } from "@/lib/env";
 import type { EpisodeProps } from "@/remotion/platforms";
 import type { SlateProps } from "@/remotion/Slate";
@@ -68,7 +73,12 @@ export async function ensureMediaServer(): Promise<string> {
       }
     });
     await new Promise<void>((resolve, reject) => {
-      mediaServer!.once("error", reject);
+      mediaServer!.once("error", (err: NodeJS.ErrnoException) => {
+        // Another CliffHanger process already serves MEDIA_DIR on this port —
+        // identical config, so just use it.
+        if (err.code === "EADDRINUSE") resolve();
+        else reject(err);
+      });
       mediaServer!.listen(MEDIA_SERVER_PORT, "127.0.0.1", resolve);
     });
   }
@@ -80,6 +90,33 @@ export async function rendererUrlFor(localPath: string): Promise<string> {
   const base = await ensureMediaServer();
   const rel = path.relative(env.mediaDir, path.resolve(localPath));
   return `${base}/${rel.split(path.sep).map(encodeURIComponent).join("/")}`;
+}
+
+/** Actual duration of a generated clip on disk (0 when unknown). */
+export async function probeDurationSec(videoPath: string): Promise<number> {
+  const meta = await getVideoMetadata(videoPath);
+  return meta.durationInSeconds ?? 0;
+}
+
+/**
+ * Extract the last frame of a clip as a JPEG — passed to the video model as
+ * a continuity reference for the next shot.
+ */
+export async function extractLastFrame(videoPath: string, outPath: string): Promise<string> {
+  const serveUrl = await getBundle();
+  const durationSec = await probeDurationSec(videoPath);
+  const src = await rendererUrlFor(videoPath);
+  const composition = await selectComposition({ serveUrl, id: "FrameGrab", inputProps: { src, timeSec: 0 } });
+  await renderStill({
+    serveUrl,
+    composition,
+    output: outPath,
+    imageFormat: "jpeg",
+    jpegQuality: 90,
+    inputProps: { src, timeSec: Math.max(0, durationSec - 0.15) },
+    chromiumOptions: { gl: "angle" },
+  });
+  return outPath;
 }
 
 export async function renderSlate(props: SlateProps, durationSec: number, outPath: string) {
