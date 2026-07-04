@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { episodes, series } from "@/db/schema";
+import { episodes, series, shots } from "@/db/schema";
 import { enqueue } from "@/lib/pipeline/queue";
 import { requireSession } from "@/lib/session";
 
@@ -47,8 +47,24 @@ export async function generateEpisode(seriesId: string, episodeId: string) {
     .where(and(eq(episodes.id, episodeId), eq(episodes.seriesId, s.id)));
   if (!ep) throw new Error("Episode not found");
   if (!["planned", "failed"].includes(ep.status)) return;
-  await db.update(episodes).set({ status: "scripting", error: null }).where(eq(episodes.id, ep.id));
-  await enqueue("script_episode", { episodeId: ep.id });
+
+  // A failed episode that already has a shot list resumes where it stopped:
+  // re-shoot only the shots that never got an approved take.
+  const existing = await db.select().from(shots).where(eq(shots.episodeId, ep.id));
+  if (existing.length > 0) {
+    const unfinished = existing.filter((sh) => sh.status !== "approved");
+    await db
+      .update(episodes)
+      .set({ status: "generating", error: null })
+      .where(eq(episodes.id, ep.id));
+    for (const sh of unfinished) {
+      await db.update(shots).set({ status: "pending" }).where(eq(shots.id, sh.id));
+      await enqueue("generate_shot", { shotId: sh.id });
+    }
+  } else {
+    await db.update(episodes).set({ status: "scripting", error: null }).where(eq(episodes.id, ep.id));
+    await enqueue("script_episode", { episodeId: ep.id });
+  }
   revalidatePath(`/studio/series/${seriesId}`);
 }
 

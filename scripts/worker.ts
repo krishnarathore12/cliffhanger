@@ -3,7 +3,7 @@ import { claimNextJob, completeJob, failJob } from "@/lib/pipeline/queue";
 import { handlers } from "@/lib/pipeline/handlers";
 import { logEvent } from "@/lib/pipeline/events";
 import { db } from "@/db";
-import { episodes, series } from "@/db/schema";
+import { clips, episodes, series, shots } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { isMockMode } from "@/lib/env";
 
@@ -17,7 +17,22 @@ let stopping = false;
 async function markFailed(jobType: string, payload: Record<string, string | number>, message: string) {
   try {
     const seriesId = typeof payload.seriesId === "string" ? payload.seriesId : null;
-    const episodeId = typeof payload.episodeId === "string" ? payload.episodeId : null;
+    let episodeId = typeof payload.episodeId === "string" ? payload.episodeId : null;
+    // Shot- and clip-level jobs only carry their own id; walk up to the episode.
+    if (!seriesId && !episodeId) {
+      let shotId = typeof payload.shotId === "string" ? payload.shotId : null;
+      if (!shotId && typeof payload.clipId === "string") {
+        const [clip] = await db.select().from(clips).where(eq(clips.id, payload.clipId));
+        shotId = clip?.shotId ?? null;
+      }
+      if (shotId) {
+        const [shot] = await db.select().from(shots).where(eq(shots.id, shotId));
+        if (shot) {
+          await db.update(shots).set({ status: "failed" }).where(eq(shots.id, shot.id));
+          episodeId = shot.episodeId;
+        }
+      }
+    }
     if (seriesId) {
       await db.update(series).set({ status: "failed", error: message }).where(eq(series.id, seriesId));
       await logEvent({ seriesId, stage: jobType, level: "error", message });
