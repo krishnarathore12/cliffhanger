@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cliffhanger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: cliffhanger
+    ports:
+      - "5442:5432"
+    volumes:
+      - cliffhanger_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cliffhanger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  cliffhanger_pgdata:

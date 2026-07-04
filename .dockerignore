@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+media
+drizzle
+*.log
+.env
+.env.*
+docker-compose*.yml
+Dockerfile

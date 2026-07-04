@@ -1,0 +1,63 @@
+# Production compose for a single Alibaba Cloud ECS instance.
+#   docker compose -f deploy/docker-compose.prod.yml up -d
+# Set APP_URL, BETTER_AUTH_SECRET, ALIBABA_* in deploy/.env.prod first.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cliffhanger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.prod}
+      POSTGRES_DB: cliffhanger
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cliffhanger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    image: ${IMAGE:?set in .env.prod}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &appenv
+      DATABASE_URL: postgres://cliffhanger:${POSTGRES_PASSWORD}@db:5432/cliffhanger
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set in .env.prod}
+      BETTER_AUTH_URL: ${APP_URL:?set in .env.prod}
+      NEXT_PUBLIC_APP_URL: ${APP_URL}
+      ALIBABA_API_KEY: ${ALIBABA_API_KEY:?set in .env.prod}
+      ALIBABA_ENDPOINT: ${ALIBABA_ENDPOINT:?set in .env.prod}
+      PIPELINE_MOCK_MODE: never
+      MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
+    ports:
+      - "80:3000"
+
+  worker:
+    image: ${IMAGE}
+    restart: unless-stopped
+    command: ["npm", "run", "worker:prod"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *appenv
+    volumes:
+      - media:/data/media
+
+  # One-shot schema migration: docker compose -f ... run --rm migrate
+  migrate:
+    image: ${IMAGE}
+    profiles: ["tools"]
+    command: ["npx", "drizzle-kit", "push", "--force"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *appenv
+
+volumes:
+  pgdata:
+  media:
