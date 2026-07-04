@@ -197,8 +197,11 @@ async function generateShot(job: Job) {
   ].join(" ");
 
   // Continuity: hand the video model the previous shot's closing frame.
+  // Veo can't combine this with identity references, so when a continuity
+  // take gets rejected for drift, even-numbered attempts fall back to the
+  // character bible and the verifier picks the winning take.
   let continuityFramePath: string | null = null;
-  if (shot.index > 1) {
+  if (shot.index > 1 && attempt % 2 === 1) {
     const [prevShot] = await db
       .select()
       .from(shots)
