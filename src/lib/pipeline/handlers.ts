@@ -341,13 +341,25 @@ async function assembleEpisode(job: Job) {
       .where(and(eq(clips.shotId, shot.id), eq(clips.status, "passed")))
       .orderBy(desc(clips.verifierScore));
     const best = takes.find((t) => t.localPath);
+    if (!best?.localPath) {
+      // Never block the cut on a missing take — omit the shot and say so.
+      await logEvent({
+        seriesId: ep.seriesId,
+        episodeId,
+        stage: "assemble",
+        level: "warn",
+        message: `Shot ${shot.index}: no approved take — omitted from the final cut.`,
+      });
+      continue;
+    }
     shotProps.push({
-      src: best?.localPath ? await rendererUrlFor(best.localPath) : null,
+      src: await rendererUrlFor(best.localPath),
       scene: shot.scene,
       dialogue: shot.dialogue,
       durationSec: shot.durationSec,
     });
   }
+  if (!shotProps.length) throw new Error("No approved takes to assemble");
 
   const platforms = ["tiktok", "shorts", "reels"] as const;
   for (const platform of platforms) {

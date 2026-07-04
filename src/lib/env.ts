@@ -15,6 +15,9 @@ export const env = {
     // Derive from the compatible-mode URL when not set explicitly.
     return this.openAiBase.replace(/\/compatible-mode\/v1\/?$/, "/api/v1");
   },
+  get geminiKey() {
+    return process.env.GEMINI_API_KEY ?? "";
+  },
   get mediaDir() {
     return path.resolve(process.env.MEDIA_DIR ?? "./media");
   },
@@ -29,5 +32,18 @@ export function isMockMode(): boolean {
   const mode = (process.env.PIPELINE_MOCK_MODE ?? "auto") as MockMode;
   if (mode === "always") return true;
   if (mode === "never") return false;
-  return !env.apiKey;
+  return !env.apiKey && !env.geminiKey;
+}
+
+export type ProviderName = "gemini" | "dashscope" | "mock";
+
+/**
+ * Which model family powers the pipeline. Explicit via MODEL_PROVIDER,
+ * otherwise: Gemini when a Gemini key exists, else Alibaba, else mock.
+ */
+export function providerName(): ProviderName {
+  if (isMockMode()) return "mock";
+  const explicit = process.env.MODEL_PROVIDER as ProviderName | undefined;
+  if (explicit === "gemini" || explicit === "dashscope") return explicit;
+  return env.geminiKey ? "gemini" : "dashscope";
 }

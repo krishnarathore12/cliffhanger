@@ -5,7 +5,7 @@ import { logEvent } from "@/lib/pipeline/events";
 import { db } from "@/db";
 import { clips, episodes, series, shots } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { isMockMode } from "@/lib/env";
+import { providerName } from "@/lib/env";
 
 const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY ?? 3);
 const IDLE_POLL_MS = 1500;
@@ -72,7 +72,7 @@ async function runOne(): Promise<boolean> {
 
 async function loop() {
   console.log(
-    `[worker] CliffHanger pipeline worker up — providers: ${isMockMode() ? "MOCK (no API spend)" : "Alibaba Model Studio"}, concurrency ${CONCURRENCY}`,
+    `[worker] CliffHanger pipeline worker up — provider: ${{ mock: "MOCK (no API spend)", gemini: "Google Gemini", dashscope: "Alibaba Model Studio" }[providerName()]}, concurrency ${CONCURRENCY}`,
   );
   for (;;) {
     if (stopping) break;

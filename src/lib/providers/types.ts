@@ -86,5 +86,5 @@ export interface Providers {
   image: ImageGenProvider;
   video: VideoGenProvider;
   verifier: VerifierProvider;
-  name: "dashscope" | "mock";
+  name: "dashscope" | "gemini" | "mock";
 }
