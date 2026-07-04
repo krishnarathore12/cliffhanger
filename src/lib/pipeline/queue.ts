@@ -16,7 +16,9 @@ export async function enqueue(
       type,
       payload,
       runAt: new Date(Date.now() + (opts.delayMs ?? 0)),
-      maxAttempts: opts.maxAttempts ?? 3,
+      // Video generation hits stochastic safety-filter rejections that pass
+      // on retry — give it more headroom than other job types.
+      maxAttempts: opts.maxAttempts ?? (type === "generate_shot" ? 6 : 3),
     })
     .returning();
   return job;

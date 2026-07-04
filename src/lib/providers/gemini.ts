@@ -182,45 +182,54 @@ async function pollOperation(name: string, timeoutMs: number): Promise<Record<st
 
 export const geminiVideo: VideoGenProvider = {
   async generateClip({ prompt, dialogue, referenceImageUrls, continuityFramePath, durationSec, outPath }) {
-    // Veo supports up to 3 reference images; keep one slot for the
-    // continuity frame when the previous shot provides one.
-    const characterRefs = referenceImageUrls.slice(0, continuityFramePath ? 2 : 3);
-    const sources = continuityFramePath ? [...characterRefs, continuityFramePath] : characterRefs;
-    const referenceImages = await Promise.all(
-      sources.map(async (p) => ({
-        // Veo wants bytesBase64Encoded here, not the generateContent inlineData shape.
-        image: {
-          bytesBase64Encoded: (await imageToCompactDataUrl(p)).split(",")[1],
-          mimeType: "image/jpeg",
-        },
-        referenceType: "asset",
-      })),
-    );
+    // Veo can't combine a first-frame image with referenceImages, so:
+    // - with a continuity frame: image-to-video — the clip literally STARTS
+    //   on the previous shot's last frame (identity rides along in the frame,
+    //   and the verifier still checks it against the bible);
+    // - without one (opening shot): up to 3 character-bible referenceImages.
+    const b64 = async (p: string) => (await imageToCompactDataUrl(p)).split(",")[1];
+
+    const instance: Record<string, unknown> = {};
+    if (continuityFramePath) {
+      instance.image = { bytesBase64Encoded: await b64(continuityFramePath), mimeType: "image/jpeg" };
+    } else {
+      const referenceImages = await Promise.all(
+        referenceImageUrls.slice(0, 3).map(async (p) => ({
+          // Veo wants bytesBase64Encoded here, not the generateContent inlineData shape.
+          image: { bytesBase64Encoded: await b64(p), mimeType: "image/jpeg" },
+          referenceType: "asset",
+        })),
+      );
+      if (referenceImages.length) instance.referenceImages = referenceImages;
+    }
+
     const fullPrompt = [
+      continuityFramePath
+        ? "The video begins exactly on the provided first frame and continues that scene seamlessly — same location, lighting, wardrobe, and people."
+        : "",
       prompt,
       dialogue
         ? `The character speaks aloud, clearly lip-synced: "${dialogue}"`
         : "No dialogue in this shot; ambient sound only.",
-      continuityFramePath
-        ? "The final reference image is the last frame of the previous shot — keep the same location, lighting, wardrobe, and time of day so the scene continues seamlessly."
-        : "",
       // Captions are burned in later by Remotion; the raw clip must be clean.
       "Do not render any on-screen text, subtitles, or captions.",
+      // Reduces spurious RAI "real people's likenesses" rejections.
+      "Everyone shown is an original fictional character created for this story — not a real person or celebrity.",
     ]
       .filter(Boolean)
       .join(" ");
+    instance.prompt = fullPrompt;
 
     const created = await throttledSubmit(() =>
       gemini(`models/${VIDEO_MODEL}:predictLongRunning`, {
-        instances: [{ prompt: fullPrompt, ...(referenceImages.length ? { referenceImages } : {}) }],
+        instances: [instance],
         // No personGeneration: the API currently rejects explicit values here.
+        // (negativePrompt is also rejected — text avoidance lives in the prompt.)
         parameters: {
           aspectRatio: "9:16",
           resolution: "720p",
-          // Reference images require 8-second generations.
-          // (negativePrompt is rejected for this use case — text avoidance
-          // lives in the prompt instead.)
-          durationSeconds: referenceImages.length ? 8 : veoDuration(durationSec),
+          // referenceImages require 8s; first-frame mode can use 4/6/8.
+          durationSeconds: instance.referenceImages ? 8 : veoDuration(durationSec),
         },
       }),
     );
