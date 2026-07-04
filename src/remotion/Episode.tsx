@@ -114,8 +114,9 @@ const HookOverlay: React.FC<{ hook: string; top: number; left: number; right: nu
 const CliffhangerCard: React.FC<{
   cliffhanger: string;
   nextPart: number;
+  isFinalEpisode: boolean;
   seriesTitle: string;
-}> = ({ cliffhanger, nextPart, seriesTitle }) => {
+}> = ({ cliffhanger, nextPart, isFinalEpisode, seriesTitle }) => {
   const frame = useCurrentFrame();
   const enter = spring({ frame, fps: FPS, config: { damping: 16, stiffness: 90 } });
   const pulse = 1 + Math.sin(frame / 6) * 0.02;
@@ -159,7 +160,7 @@ const CliffhangerCard: React.FC<{
             letterSpacing: 2,
           }}
         >
-          Follow for Part {nextPart}
+          {isFinalEpisode ? "The End" : `Follow for Part ${nextPart}`}
         </div>
       </div>
     </AbsoluteFill>
@@ -175,6 +176,7 @@ export const Episode: React.FC<EpisodeProps> = ({
   platform,
   seriesTitle,
   episodeIndex,
+  episodeCount,
   hook,
   cliffhanger,
   shots,
@@ -192,10 +194,10 @@ export const Episode: React.FC<EpisodeProps> = ({
   });
   const cardFrom = cursor;
 
-  // When the opening shot's dialogue IS the hook, the hook overlay already
+  // When the opening shot's narration IS the hook, the hook overlay already
   // carries it — a caption would render the same line twice.
   const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const dialogueDuplicatesHook = (dialogue: string) =>
+  const narrationDuplicatesHook = (dialogue: string) =>
     Boolean(hook) && normalize(dialogue) === normalize(hook);
 
   return (
@@ -207,7 +209,7 @@ export const Episode: React.FC<EpisodeProps> = ({
           ) : (
             <Slate scene={shot.scene} dialogue={shot.dialogue} shotIndex={index} hue={(index * 47 + 210) % 360} />
           )}
-          {shot.dialogue && !(index === 0 && dialogueDuplicatesHook(shot.dialogue)) ? (
+          {shot.dialogue && !(index === 0 && narrationDuplicatesHook(shot.dialogue)) ? (
             <Caption
               text={shot.dialogue}
               bottom={safe.bottom + spec.captionLift}
@@ -221,7 +223,12 @@ export const Episode: React.FC<EpisodeProps> = ({
         </Sequence>
       ))}
       <Sequence from={cardFrom} durationInFrames={Math.round(CLIFFHANGER_CARD_SEC * FPS)} name="Cliffhanger">
-        <CliffhangerCard cliffhanger={cliffhanger} nextPart={episodeIndex + 1} seriesTitle={seriesTitle} />
+        <CliffhangerCard
+          cliffhanger={cliffhanger}
+          nextPart={episodeIndex + 1}
+          isFinalEpisode={episodeIndex >= episodeCount}
+          seriesTitle={seriesTitle}
+        />
       </Sequence>
       <AiDisclosure top={safe.top} left={safe.left} />
     </AbsoluteFill>

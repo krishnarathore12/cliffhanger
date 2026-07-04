@@ -42,6 +42,7 @@ export interface TextGenProvider {
     visualStyle: string;
     episode: EpisodeOutline;
     episodeIndex: number;
+    episodeCount: number;
     characters: { name: string; appearance: string; voice: string }[];
     shotCount: number;
   }): Promise<ShotPlan[]>;
@@ -60,15 +61,13 @@ export interface ImageGenProvider {
 
 export interface VideoGenProvider {
   /**
-   * Subject-to-video: generate a lip-synced clip preserving the identity in
-   * the reference images. Resolves when the async task finishes.
+   * Subject-to-video: generate a narrated clip preserving the identity in the
+   * reference images. Resolves when the async task finishes.
    */
   generateClip(input: {
     prompt: string;
     dialogue: string | null;
     referenceImageUrls: string[];
-    /** Last frame of the previous shot's approved clip, for scene continuity. */
-    continuityFramePath?: string | null;
     durationSec: number;
     outPath: string;
   }): Promise<{ localPath: string; providerTaskId: string | null; videoUrl: string | null }>;

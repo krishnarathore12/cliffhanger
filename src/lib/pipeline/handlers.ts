@@ -116,12 +116,13 @@ async function scriptEpisode(job: Job) {
       synopsis: "",
     },
     episodeIndex: ep.index,
+    episodeCount: s.episodeCount,
     characters: cast.map((c) => ({ name: c.name, appearance: c.appearance, voice: c.voice ?? "" })),
-    shotCount: 6,
+    shotCount: s.episodeCount === 1 ? 8 : 6,
   });
 
   const byName = new Map(cast.map((c) => [c.name.toLowerCase(), c.id]));
-  let firstShotId: string | null = null;
+  const shotIds: string[] = [];
   for (const [i, shot] of plan.entries()) {
     const characterIds = shot.characterNames
       .map((n) => byName.get(n.toLowerCase()))
@@ -138,11 +139,12 @@ async function scriptEpisode(job: Job) {
         durationSec: shot.durationSec,
       })
       .returning();
-    firstShotId ??= row.id;
+    shotIds.push(row.id);
   }
-  // Shots generate sequentially so each one can chain the previous shot's
-  // last frame as a continuity reference; verify_clip enqueues the next.
-  if (firstShotId) await enqueue("generate_shot", { shotId: firstShotId });
+  // No inter-shot dependency remains, so fan out shot generation immediately.
+  for (const shotId of shotIds) {
+    await enqueue("generate_shot", { shotId });
+  }
   await db.update(episodes).set({ status: "generating" }).where(eq(episodes.id, episodeId));
   await logEvent({
     seriesId: ep.seriesId,
@@ -196,44 +198,6 @@ async function generateShot(job: Job) {
     `Style: ${s.visualStyle ?? "cinematic realism"}.`,
   ].join(" ");
 
-  // Continuity: hand the video model the previous shot's closing frame.
-  // Veo can't combine this with identity references, so when a continuity
-  // take gets rejected for drift, even-numbered attempts fall back to the
-  // character bible and the verifier picks the winning take.
-  let continuityFramePath: string | null = null;
-  if (shot.index > 1 && attempt % 2 === 1) {
-    const [prevShot] = await db
-      .select()
-      .from(shots)
-      .where(and(eq(shots.episodeId, shot.episodeId), eq(shots.index, shot.index - 1)));
-    if (prevShot) {
-      const prevTakes = await db
-        .select()
-        .from(clips)
-        .where(and(eq(clips.shotId, prevShot.id), eq(clips.status, "passed")))
-        .orderBy(desc(clips.verifierScore));
-      const prevClip = prevTakes.find((t) => t.localPath);
-      if (prevClip?.localPath) {
-        try {
-          const { extractLastFrame } = await import("@/lib/remotion/render");
-          const framePath = await mediaPath(
-            "series",
-            s.id,
-            "episodes",
-            ep.id,
-            "shots",
-            shotId,
-            "continuity-from-previous.jpg",
-          );
-          continuityFramePath = await extractLastFrame(prevClip.localPath, framePath);
-        } catch (err) {
-          // Continuity is best-effort; never block the shot on it.
-          console.warn(`continuity frame extraction failed for shot ${shot.index}:`, err);
-        }
-      }
-    }
-  }
-
   const outPath = await mediaPath(
     "series",
     s.id,
@@ -254,7 +218,6 @@ async function generateShot(job: Job) {
       prompt,
       dialogue: shot.dialogue,
       referenceImageUrls: referenceImageUrls.slice(0, 9),
-      continuityFramePath,
       durationSec: shot.durationSec,
       outPath,
     });
@@ -365,16 +328,6 @@ async function verifyClip(job: Job) {
     });
   }
 
-  // Sequential chain: this shot is approved, so the next pending shot can
-  // now generate with this one's last frame as its continuity reference.
-  const [nextShot] = await db
-    .select()
-    .from(shots)
-    .where(and(eq(shots.episodeId, ep.id), eq(shots.index, shot.index + 1)));
-  if (nextShot?.status === "pending") {
-    await enqueue("generate_shot", { shotId: nextShot.id });
-  }
-
   // If every shot is approved, move to assembly.
   const allShots = await db.select().from(shots).where(eq(shots.episodeId, ep.id));
   if (allShots.length && allShots.every((sh) => sh.status === "approved")) {
@@ -449,6 +402,7 @@ async function assembleEpisode(job: Job) {
           platform,
           seriesTitle: s.title,
           episodeIndex: ep.index,
+          episodeCount: s.episodeCount,
           episodeTitle: ep.title,
           hook: ep.hook ?? "",
           cliffhanger: ep.cliffhanger ?? "",

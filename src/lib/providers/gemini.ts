@@ -80,6 +80,14 @@ const shotListSchema = z.object({
 
 export const geminiText: TextGenProvider = {
   async planSeries(premise, episodeCount) {
+    const formatRule =
+      episodeCount === 1
+        ? `Make this a single exhaustive short: exactly 1 self-contained episode with a complete beginning, escalation, reveal, and ending. The "cliffhanger" field is the final closing-card payoff/resolution, not a tease for another episode.`
+        : `Every episode must end unresolved. Keep visual, third-person narrated drama that works in 30-60 seconds.`;
+    const episodeFieldRule =
+      episodeCount === 1
+        ? `exactly 1 episode; its "hook" is a first-3-seconds on-screen line and its "cliffhanger" is the final closing-card payoff/resolution`
+        : `exactly ${episodeCount}; each "hook" is a first-3-seconds on-screen line; each "cliffhanger" ends mid-tension and teases the next`;
     return chatJson(
       seriesPlanSchema,
       `You are a showrunner for serialized short-form vertical video (TikTok/Shorts/Reels).
@@ -87,23 +95,28 @@ Expand the user's premise into a series plan as JSON:
 {"title": string (catchy, <=40 chars), "logline": string (one sentence),
  "visualStyle": string (one cinematography/style sentence used as a prompt fragment for every generated image and clip),
  "characters": [{"name","role","appearance","voice"}] (2-3 recurring characters; "appearance" is an exhaustive visual description — age, face, hair, build, wardrobe — that must stay identical across episodes),
- "episodes": [{"title","hook","cliffhanger","synopsis"}] (exactly ${episodeCount}; each "hook" is a first-3-seconds on-screen line; each "cliffhanger" ends mid-tension and teases the next)}.
-Every episode must end unresolved. Dialogue-driven drama that works in 30-60 seconds.`,
+ "episodes": [{"title","hook","cliffhanger","synopsis"}] (${episodeFieldRule})}.
+${formatRule}`,
       `Premise: ${premise}`,
     );
   },
 
   async scriptEpisode(input) {
+    const storyShape =
+      input.episodeCount === 1
+        ? `This is the only episode. Make it exhaustive and self-contained: the shots must cover setup, complication, investigation/escalation, reveal, consequence, and a final payoff. The last shot should resolve the central premise with a memorable final image.`
+        : `This is episode ${input.episodeIndex} of ${input.episodeCount}. The last shot lands on the cliffhanger and leaves the story unresolved.`;
     const plan = await chatJson(
       shotListSchema,
-      `You write hook-first shot lists for serialized vertical shorts. Respond as JSON:
+      `You write hook-first shot lists for narrated serialized vertical shorts. Respond as JSON:
 {"shots": [{"scene", "dialogue", "camera", "characterNames", "durationSec"}]}.
-Rules: 5-7 shots; shot 1 opens mid-action and visualizes the hook; "scene" is a vivid single-shot visual description; "dialogue" is one short spoken line (or null for a silent beat) — it will be spoken aloud with lip-sync; "camera" is a concrete direction; "characterNames" lists which recurring characters appear (exact names); "durationSec" is 4, 6, or 8 (the video model's allowed lengths). The last shot lands on the cliffhanger.`,
+Rules: ${input.episodeCount === 1 ? "7-9" : "5-7"} shots; shot 1 opens mid-action and visualizes the hook; "scene" is a vivid single-shot visual description; "dialogue" is actually narrator voiceover text, not character dialogue. Write it in third person only, like an omniscient narrator describing what the character realizes, fears, or discovers. Do not write quoted speech, first person, direct address, or lines that characters say to each other. Use null only for a fully silent visual beat; otherwise provide one short narration sentence. "camera" is a concrete direction; "characterNames" lists which recurring characters appear (exact names); "durationSec" is 4, 6, or 8 (the video model's allowed lengths). ${storyShape}`,
       JSON.stringify({
         series: input.seriesTitle,
         logline: input.logline,
         visualStyle: input.visualStyle,
         episodeNumber: input.episodeIndex,
+        episodeCount: input.episodeCount,
         episode: input.episode,
         characters: input.characters,
         targetShotCount: input.shotCount,
@@ -181,36 +194,24 @@ async function pollOperation(name: string, timeoutMs: number): Promise<Record<st
 }
 
 export const geminiVideo: VideoGenProvider = {
-  async generateClip({ prompt, dialogue, referenceImageUrls, continuityFramePath, durationSec, outPath }) {
-    // Veo can't combine a first-frame image with referenceImages, so:
-    // - with a continuity frame: image-to-video — the clip literally STARTS
-    //   on the previous shot's last frame (identity rides along in the frame,
-    //   and the verifier still checks it against the bible);
-    // - without one (opening shot): up to 3 character-bible referenceImages.
+  async generateClip({ prompt, dialogue, referenceImageUrls, durationSec, outPath }) {
     const b64 = async (p: string) => (await imageToCompactDataUrl(p)).split(",")[1];
 
     const instance: Record<string, unknown> = {};
-    if (continuityFramePath) {
-      instance.image = { bytesBase64Encoded: await b64(continuityFramePath), mimeType: "image/jpeg" };
-    } else {
-      const referenceImages = await Promise.all(
-        referenceImageUrls.slice(0, 3).map(async (p) => ({
-          // Veo wants bytesBase64Encoded here, not the generateContent inlineData shape.
-          image: { bytesBase64Encoded: await b64(p), mimeType: "image/jpeg" },
-          referenceType: "asset",
-        })),
-      );
-      if (referenceImages.length) instance.referenceImages = referenceImages;
-    }
+    const referenceImages = await Promise.all(
+      referenceImageUrls.slice(0, 3).map(async (p) => ({
+        // Veo wants bytesBase64Encoded here, not the generateContent inlineData shape.
+        image: { bytesBase64Encoded: await b64(p), mimeType: "image/jpeg" },
+        referenceType: "asset",
+      })),
+    );
+    if (referenceImages.length) instance.referenceImages = referenceImages;
 
     const fullPrompt = [
-      continuityFramePath
-        ? "The video begins exactly on the provided first frame and continues that scene seamlessly — same location, lighting, wardrobe, and people."
-        : "",
       prompt,
       dialogue
-        ? `The character speaks aloud, clearly lip-synced: "${dialogue}"`
-        : "No dialogue in this shot; ambient sound only.",
+        ? `A detached third-person narrator says in voiceover: "${dialogue}" No character speaks or lip-syncs this line.`
+        : "No narration or dialogue in this shot; ambient sound only.",
       // Captions are burned in later by Remotion; the raw clip must be clean.
       "Do not render any on-screen text, subtitles, or captions.",
       // Reduces spurious RAI "real people's likenesses" rejections.
@@ -228,7 +229,7 @@ export const geminiVideo: VideoGenProvider = {
         parameters: {
           aspectRatio: "9:16",
           resolution: "720p",
-          // referenceImages require 8s; first-frame mode can use 4/6/8.
+          // referenceImages require 8s.
           durationSeconds: instance.referenceImages ? 8 : veoDuration(durationSec),
         },
       }),
@@ -270,7 +271,7 @@ export const geminiVerifier: VerifierProvider = {
       systemInstruction: {
         parts: [
           {
-            text: `You are a character-consistency verifier for an AI video pipeline. The reference images are the canonical character bible. Compare every person visible in the video against them and respond as JSON: {"score": number 0-100, "notes": string}. Score identity consistency only — face structure, hair, wardrobe continuity — not video quality. 100 = unmistakably the same person(s); below 60 = obvious identity drift. In notes, name any drift you see.`,
+            text: `You are a character-consistency verifier for an AI video pipeline. The reference images are the canonical character bible. Compare every person visible in the video against them and respond as JSON: {"score": number 0-100, "notes": string}. Score identity consistency only — face structure, hair, wardrobe match — not video quality. 100 = unmistakably the same person(s); below 60 = obvious identity drift. In notes, name any drift you see.`,
           },
         ],
       },

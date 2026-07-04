@@ -8,11 +8,11 @@ import { episodes, series, shots } from "@/db/schema";
 import { enqueue } from "@/lib/pipeline/queue";
 import { requireSession } from "@/lib/session";
 
-/** The single entry point: one prompt in, a serialized show out. */
+/** The single entry point: one prompt in, a short or serialized show out. */
 export async function createSeries(formData: FormData) {
   const session = await requireSession();
   const premise = String(formData.get("premise") ?? "").trim();
-  const episodeCount = Math.min(6, Math.max(2, Number(formData.get("episodeCount") ?? 3)));
+  const episodeCount = Math.min(6, Math.max(1, Number(formData.get("episodeCount") ?? 3)));
   if (premise.length < 12) {
     throw new Error("Give your premise at least a sentence.");
   }
@@ -62,10 +62,8 @@ export async function generateEpisode(seriesId: string, episodeId: string) {
     for (const sh of unfinished) {
       await db.update(shots).set({ status: "pending" }).where(eq(shots.id, sh.id));
     }
-    // Only kick off the first unfinished shot — the verify step chains the
-    // rest so each shot can use its predecessor's last frame.
-    if (unfinished.length) {
-      await enqueue("generate_shot", { shotId: unfinished[0].id });
+    for (const sh of unfinished) {
+      await enqueue("generate_shot", { shotId: sh.id });
     }
   } else {
     await db.update(episodes).set({ status: "scripting", error: null }).where(eq(episodes.id, ep.id));

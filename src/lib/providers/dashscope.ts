@@ -89,6 +89,14 @@ const shotListSchema = z.object({
 
 export const dashscopeText: TextGenProvider = {
   async planSeries(premise, episodeCount) {
+    const formatRule =
+      episodeCount === 1
+        ? `Make this a single exhaustive short: exactly 1 self-contained episode with a complete beginning, escalation, reveal, and ending. The "cliffhanger" field is the final closing-card payoff/resolution, not a tease for another episode.`
+        : `Every episode must end unresolved. Keep visual, third-person narrated drama that works in 30-60 seconds.`;
+    const episodeFieldRule =
+      episodeCount === 1
+        ? `exactly 1 episode; its "hook" is a first-3-seconds on-screen line and its "cliffhanger" is the final closing-card payoff/resolution`
+        : `exactly ${episodeCount} episodes; each "hook" is a first-3-seconds on-screen line; each "cliffhanger" ends the episode mid-tension and teases the next`;
     return chatJson(
       seriesPlanSchema,
       `You are a showrunner for serialized short-form vertical video (TikTok/Shorts/Reels).
@@ -96,23 +104,28 @@ Expand the user's premise into a series plan. Respond in JSON with exactly this 
 {"title": string (catchy, <=40 chars), "logline": string (one sentence),
  "visualStyle": string (one cinematography/style sentence used as a prompt fragment for every generated image and clip),
  "characters": [{"name","role","appearance","voice"}] (2-3 recurring characters; "appearance" is an exhaustive visual description — age, face, hair, build, wardrobe — that must stay identical across episodes),
- "episodes": [{"title","hook","cliffhanger","synopsis"}] (exactly ${episodeCount} episodes; each "hook" is a first-3-seconds on-screen line; each "cliffhanger" ends the episode mid-tension and teases the next)}.
-Every episode must end unresolved. Keep dialogue-driven drama that works in 30-60 seconds.`,
+ "episodes": [{"title","hook","cliffhanger","synopsis"}] (${episodeFieldRule})}.
+${formatRule}`,
       `Premise: ${premise}`,
     );
   },
 
   async scriptEpisode(input) {
+    const storyShape =
+      input.episodeCount === 1
+        ? `This is the only episode. Make it exhaustive and self-contained: the shots must cover setup, complication, investigation/escalation, reveal, consequence, and a final payoff. The last shot should resolve the central premise with a memorable final image.`
+        : `This is episode ${input.episodeIndex} of ${input.episodeCount}. The last shot lands on the cliffhanger and leaves the story unresolved.`;
     const plan = await chatJson(
       shotListSchema,
-      `You are writing a hook-first shot list for one episode of a serialized vertical short.
+      `You are writing a hook-first shot list for one episode of a narrated serialized vertical short.
 Respond in JSON: {"shots": [{"scene", "dialogue", "camera", "characterNames", "durationSec"}]}.
-Rules: 5-7 shots; shot 1 opens mid-action and visualizes the hook; "scene" is a vivid single-shot visual description; "dialogue" is one short spoken line (or null for a silent beat) — it will be lip-synced; "camera" is a concrete direction (e.g. "slow push-in, handheld"); "characterNames" lists which of the recurring characters appear (use exact names); "durationSec" is 3-8 seconds (integers). The last shot must land on the cliffhanger.`,
+Rules: ${input.episodeCount === 1 ? "7-9" : "5-7"} shots; shot 1 opens mid-action and visualizes the hook; "scene" is a vivid single-shot visual description; "dialogue" is actually narrator voiceover text, not character dialogue. Write it in third person only, like an omniscient narrator describing what the character realizes, fears, or discovers. Do not write quoted speech, first person, direct address, or lines that characters say to each other. Use null only for a fully silent visual beat; otherwise provide one short narration sentence. "camera" is a concrete direction (e.g. "slow push-in, handheld"); "characterNames" lists which of the recurring characters appear (use exact names); "durationSec" is 3-8 seconds (integers). ${storyShape}`,
       JSON.stringify({
         series: input.seriesTitle,
         logline: input.logline,
         visualStyle: input.visualStyle,
         episodeNumber: input.episodeIndex,
+        episodeCount: input.episodeCount,
         episode: input.episode,
         characters: input.characters,
         targetShotCount: input.shotCount,
@@ -178,10 +191,8 @@ async function pollTask(taskId: string, timeoutMs: number): Promise<Record<strin
 }
 
 export const dashscopeVideo: VideoGenProvider = {
-  async generateClip({ prompt, dialogue, referenceImageUrls, continuityFramePath, durationSec, outPath }) {
-    const sources = continuityFramePath
-      ? [...referenceImageUrls.slice(0, 8), continuityFramePath]
-      : referenceImageUrls.slice(0, 9);
+  async generateClip({ prompt, dialogue, referenceImageUrls, durationSec, outPath }) {
+    const sources = referenceImageUrls.slice(0, 9);
     const media = await Promise.all(
       sources.map(async (u) => ({
         type: "reference_image" as const,
@@ -190,10 +201,9 @@ export const dashscopeVideo: VideoGenProvider = {
     );
     const fullPrompt = [
       prompt,
-      dialogue ? `The character speaks, lip-synced: "${dialogue}"` : "No dialogue in this shot.",
-      continuityFramePath
-        ? `[Image ${sources.length}] is the last frame of the previous shot — keep the same location, lighting, wardrobe, and time of day so the scene continues seamlessly.`
-        : "",
+      dialogue
+        ? `A detached third-person narrator says in voiceover: "${dialogue}" No character speaks or lip-syncs this line.`
+        : "No narration or dialogue in this shot.",
       // Captions are burned in later by Remotion; the raw clip must be clean.
       "Do not render any on-screen text, subtitles, or captions.",
     ]
@@ -263,7 +273,7 @@ export const dashscopeVerifier: VerifierProvider = {
         messages: [
           {
             role: "system",
-            content: `You are a character-consistency verifier for an AI video pipeline. The reference images are the canonical character bible. Compare every person visible in the video against them and respond in JSON: {"score": number 0-100, "notes": string}. Score identity consistency only — face structure, hair, wardrobe continuity — not video quality. 100 = unmistakably the same person(s); below 60 = obvious identity drift. In notes, name any drift you see.`,
+            content: `You are a character-consistency verifier for an AI video pipeline. The reference images are the canonical character bible. Compare every person visible in the video against them and respond in JSON: {"score": number 0-100, "notes": string}. Score identity consistency only — face structure, hair, wardrobe match — not video quality. 100 = unmistakably the same person(s); below 60 = obvious identity drift. In notes, name any drift you see.`,
           },
           {
             role: "user",

@@ -108,7 +108,7 @@ const EPISODE_STATUS_COPY: Record<string, string> = {
   planned: "On the board",
   scripting: "Writing shots",
   generating: "Shooting",
-  verifying: "Checking continuity",
+  verifying: "Checking identity",
   assembling: "In the edit",
   ready: "Ready to post",
   failed: "Failed",
@@ -385,7 +385,7 @@ function ShotTile({ shot, clips }: { shot: ShotState; clips: ClipState[] }) {
             {shot.status === "generating"
               ? "HappyHorse is rendering…"
               : shot.status === "verifying"
-                ? "Qwen-VL is checking continuity…"
+                ? "Qwen-VL is checking identity…"
                 : "No take yet"}
           </div>
         )}
@@ -396,7 +396,7 @@ function ShotTile({ shot, clips }: { shot: ShotState; clips: ClipState[] }) {
           </div>
           {shot.dialogue ? (
             <div>
-              <dt className="eyebrow">Dialogue</dt>
+              <dt className="eyebrow">Narration</dt>
               <dd className="mt-1 italic">“{shot.dialogue}”</dd>
             </div>
           ) : null}

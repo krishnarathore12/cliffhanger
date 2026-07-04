@@ -47,6 +47,7 @@ export interface EpisodeProps {
   platform: Platform;
   seriesTitle: string;
   episodeIndex: number;
+  episodeCount: number;
   episodeTitle: string;
   hook: string;
   cliffhanger: string;

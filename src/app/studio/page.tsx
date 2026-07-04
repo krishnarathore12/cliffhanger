@@ -58,6 +58,7 @@ export default async function StudioPage() {
                 defaultValue="3"
                 className="h-9 rounded-md border bg-background px-3 text-sm text-foreground"
               >
+                <option value="1">1 exhaustive short</option>
                 <option value="2">2</option>
                 <option value="3">3</option>
                 <option value="4">4</option>

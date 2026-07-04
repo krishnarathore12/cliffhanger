@@ -34,7 +34,7 @@ export const mockText: TextGenProvider = {
         appearance: `${["mid-30s woman, sharp jawline, black bob haircut, olive trench coat", "late-40s man, salt-and-pepper beard, wire-frame glasses, brown corduroy jacket", "early-40s woman, silver-streaked braid, long grey wool coat, stern brow"][i]}`,
       })),
       episodes: Array.from({ length: episodeCount }, (_, i) => ({
-        title: `Part ${i + 1}: ${["The Door", "The Letter", "The Lie", "The Return", "The Fall", "The Truth"][i % 6]}`,
+        title: episodeCount === 1 ? "The Whole Truth" : `Part ${i + 1}: ${["The Door", "The Letter", "The Lie", "The Return", "The Fall", "The Truth"][i % 6]}`,
         hook: [
           "She was never supposed to open that door",
           "The letter was addressed to someone dead",
@@ -43,14 +43,16 @@ export const mockText: TextGenProvider = {
           "The photo proved everything wrong",
           "The truth was worse than the lie",
         ][i % 6],
-        cliffhanger: [
-          "And then the lights went out.",
-          "The handwriting was her own.",
-          "The alibi belonged to the detective.",
-          "Someone else had a key.",
-          "The negative showed a fourth person.",
-          "But the body was never found.",
-        ][i % 6],
+        cliffhanger: episodeCount === 1
+          ? "By sunrise, the secret finally has nowhere left to hide."
+          : [
+              "And then the lights went out.",
+              "The handwriting was her own.",
+              "The alibi belonged to the detective.",
+              "Someone else had a key.",
+              "The negative showed a fourth person.",
+              "But the body was never found.",
+            ][i % 6],
         synopsis: `Episode ${i + 1} escalates the mystery of: ${short}`,
       })),
     };
@@ -59,12 +61,12 @@ export const mockText: TextGenProvider = {
   async scriptEpisode(input) {
     const names = input.characters.map((c) => c.name);
     const beats = [
-      { scene: `Cold open: ${input.episode.hook.toLowerCase()}. Rain-streaked window, city lights.`, dialogue: input.episode.hook, camera: "slow push-in, handheld" },
-      { scene: `${names[0]} reads a message, face hardening.`, dialogue: "This changes everything.", camera: "close-up, shallow focus" },
-      { scene: `${names[1] ?? names[0]} in a dim doorway, half in shadow.`, dialogue: "You shouldn't have come here.", camera: "over-the-shoulder, low angle" },
-      { scene: `Two figures argue across a kitchen table, one slams a folder down.`, dialogue: "Then explain the photograph.", camera: "static wide, symmetrical" },
+      { scene: `Cold open: ${input.episode.hook.toLowerCase()}. Rain-streaked window, city lights.`, dialogue: `${names[0]} steps into the moment that will fracture the case.`, camera: "slow push-in, handheld" },
+      { scene: `${names[0]} reads a message, face hardening.`, dialogue: `${names[0]} understands the message was never meant to be found.`, camera: "close-up, shallow focus" },
+      { scene: `${names[1] ?? names[0]} in a dim doorway, half in shadow.`, dialogue: `${names[1] ?? names[0]} carries the look of someone already hiding the truth.`, camera: "over-the-shoulder, low angle" },
+      { scene: `Two figures argue across a kitchen table, one slams a folder down.`, dialogue: "The photograph turns suspicion into proof.", camera: "static wide, symmetrical" },
       { scene: `${names[0]} alone, turning toward an unseen sound.`, dialogue: null, camera: "whip pan, then hold" },
-      { scene: `Final beat: ${input.episode.cliffhanger.toLowerCase()}`, dialogue: input.episode.cliffhanger, camera: "slow zoom to black" },
+      { scene: `Final beat: ${input.episode.cliffhanger.toLowerCase()}`, dialogue: "By then, the truth has already moved one step ahead.", camera: "slow zoom to black" },
     ];
     return beats.map((b, i) => ({
       ...b,

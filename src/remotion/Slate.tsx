@@ -16,7 +16,7 @@ export interface SlateProps {
 
 /**
  * Stand-in clip used in mock mode: a film-slate style card that carries the
- * shot's scene and dialogue so the assembled episode still reads as a story.
+ * shot's scene and narration so the assembled episode still reads as a story.
  */
 export const Slate: React.FC<SlateProps> = ({ scene, dialogue, shotIndex, hue }) => {
   const frame = useCurrentFrame();

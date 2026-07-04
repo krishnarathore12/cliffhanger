@@ -5,7 +5,6 @@ import { bundle } from "@remotion/bundler";
 import {
   getVideoMetadata,
   renderMedia,
-  renderStill,
   selectComposition,
 } from "@remotion/renderer";
 import { env } from "@/lib/env";
@@ -96,27 +95,6 @@ export async function rendererUrlFor(localPath: string): Promise<string> {
 export async function probeDurationSec(videoPath: string): Promise<number> {
   const meta = await getVideoMetadata(videoPath);
   return meta.durationInSeconds ?? 0;
-}
-
-/**
- * Extract the last frame of a clip as a JPEG — passed to the video model as
- * a continuity reference for the next shot.
- */
-export async function extractLastFrame(videoPath: string, outPath: string): Promise<string> {
-  const serveUrl = await getBundle();
-  const durationSec = await probeDurationSec(videoPath);
-  const src = await rendererUrlFor(videoPath);
-  const composition = await selectComposition({ serveUrl, id: "FrameGrab", inputProps: { src, timeSec: 0 } });
-  await renderStill({
-    serveUrl,
-    composition,
-    output: outPath,
-    imageFormat: "jpeg",
-    jpegQuality: 90,
-    inputProps: { src, timeSec: Math.max(0, durationSec - 0.15) },
-    chromiumOptions: { gl: "angle" },
-  });
-  return outPath;
 }
 
 export async function renderSlate(props: SlateProps, durationSec: number, outPath: string) {

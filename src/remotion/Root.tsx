@@ -1,7 +1,6 @@
 import React from "react";
 import { Composition } from "remotion";
 import { Episode } from "./Episode";
-import { FrameGrab, FrameGrabProps } from "./FrameGrab";
 import { Slate, SlateProps } from "./Slate";
 import {
   EpisodeProps,
@@ -15,6 +14,7 @@ const defaultEpisodeProps: EpisodeProps = {
   platform: "tiktok",
   seriesTitle: "CliffHanger",
   episodeIndex: 1,
+  episodeCount: 1,
   episodeTitle: "Pilot",
   hook: "She was never supposed to open that door",
   cliffhanger: "And then the lights went out.",
@@ -44,15 +44,6 @@ export const RemotionRoot: React.FC = () => {
         calculateMetadata={({ props }) => ({
           durationInFrames: episodeDurationInFrames(props.shots),
         })}
-      />
-      <Composition
-        id="FrameGrab"
-        component={FrameGrab}
-        width={VIDEO_W}
-        height={VIDEO_H}
-        fps={FPS}
-        durationInFrames={1}
-        defaultProps={{ src: "", timeSec: 0 } satisfies FrameGrabProps}
       />
       <Composition
         id="Slate"
